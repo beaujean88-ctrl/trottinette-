@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Joyor T10</title>
+<style>
+  body { font-family: -apple-system, sans-serif; background:#111; color:#fff; text-align:center; margin:0; padding:24px; }
+  h1 { font-size:20px; opacity:.7; }
+  #pct { font-size:96px; font-weight:700; margin:24px 0 4px; }
+  #etat { font-size:18px; margin-bottom:24px; opacity:.8; }
+  button { width:100%; padding:22px; font-size:22px; border:0; border-radius:16px; margin:8px 0; color:#fff; }
+  #connect { background:#2563eb; }
+  #unlock { background:#16a34a; }
+  #lock { background:#dc2626; }
+  #heures { margin-top:28px; font-size:18px; opacity:.8; }
+</style>
+</head>
+<body>
+<h1>Joyor T10</h1>
+<div id="pct">--%</div>
+<div id="etat">Non connecté</div>
+<button id="connect">Se connecter</button>
+<button id="unlock">Déverrouiller</button>
+<button id="lock">Verrouiller</button>
+<div id="heures">Temps de roulage : 0 min</div>
+
+<script>
+const SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const TX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';  // micro:bit -> iPhone
+const RX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';  // iPhone -> micro:bit
+const CODE = '2018#';
+
+let rx = null;
+let debutRoulage = null;
+let minutesTotales = Number(localStorage.getItem('minutes') || 0);
+
+const pct = document.getElementById('pct');
+const etat = document.getElementById('etat');
+const heures = document.getElementById('heures');
+
+function majHeures() {
+  heures.textContent = 'Temps de roulage : ' + Math.round(minutesTotales) + ' min';
+}
+majHeures();
+
+async function envoyer(texte) {
+  if (!rx) { etat.textContent = 'Connecte-toi d\'abord'; return; }
+  await rx.writeValue(new TextEncoder().encode(texte));
+}
+
+document.getElementById('connect').onclick = async () => {
+  try {
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'BBC micro:bit' }],
+      optionalServices: [SERVICE]
+    });
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE);
+    rx = await service.getCharacteristic(RX);
+    const tx = await service.getCharacteristic(TX);
+    await tx.startNotifications();
+    tx.addEventListener('characteristicvaluechanged', e => {
+      const t = new TextDecoder().decode(e.target.value).trim();
+      if (t.endsWith('%')) pct.textContent = t;
+    });
+    device.addEventListener('gattserverdisconnected', () => {
+      rx = null;
+      etat.textContent = 'Déconnecté';
+    });
+    etat.textContent = 'Connecté';
+  } catch (err) {
+    etat.textContent = 'Échec de connexion';
+  }
+};
+
+document.getElementById('unlock').onclick = async () => {
+  await envoyer(CODE);
+  etat.textContent = 'Déverrouillée';
+  debutRoulage = Date.now();
+};
+
+document.getElementById('lock').onclick = async () => {
+  await envoyer('STOP#');
+  etat.textContent = 'Verrouillée';
+  if (debutRoulage) {
+    minutesTotales += (Date.now() - debutRoulage) / 60000;
+    localStorage.setItem('minutes', minutesTotales);
+    debutRoulage = null;
+    majHeures();
+  }
+};
+</script>
+</body>
+</html>
