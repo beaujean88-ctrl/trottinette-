@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Joyor T10</title>
+<style>
+body{font-family:-apple-system,sans-serif;background:#111;color:#fff;text-align:center;padding:20px}
+#pct{font-size:90px;font-weight:bold;margin:20px}
+button{width:100%;padding:22px;font-size:22px;border:0;border-radius:16px;margin:8px 0;color:#fff}
+</style>
+</head>
+<body>
+<h2>Joyor T10</h2>
+<div id="pct">--%</div>
+<p id="etat">Non connecté</p>
+<button style="background:#2563eb" onclick="connecter()">Se connecter</button>
+<button style="background:#16a34a" onclick="envoyer('2018#','Déverrouillée')">Déverrouiller</button>
+<button style="background:#dc2626" onclick="verrouiller()">Verrouiller</button>
+<p id="temps"></p>
+<script>
+const ID = n => '6e40000' + n + '-b5a3-f393-e0a9-e50e24dcca9e';
+const $ = id => document.getElementById(id);
+let rx = null, debut = null;
+let total = Number(localStorage.getItem('minutes') || 0);
+function afficherTemps() {
+  $('temps').textContent = 'Temps déverrouillée : ' + Math.round(total) + ' min';
+}
+afficherTemps();
+async function connecter() {
+  try {
+    const appareil = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'BBC micro:bit' }], optionalServices: [ID(1)] });
+    const serveur = await appareil.gatt.connect();
+    const service = await serveur.getPrimaryService(ID(1));
+    const tx = await service.getCharacteristic(ID(2));
+    rx = await service.getCharacteristic(ID(3));
+    tx.addEventListener('characteristicvaluechanged', e => {
+      $('pct').textContent = new TextDecoder().decode(e.target.value).trim();
+    });
+    await tx.startNotifications();
+    appareil.addEventListener('gattserverdisconnected', () => {
+      rx = null; $('etat').textContent = 'Déconnecté';
+    });
+    $('etat').textContent = 'Connecté';
+  } catch (e) { $('etat').textContent = 'Erreur : ' + e.message; }
+}
+async function envoyer(message, etat) {
+  if (!rx) { $('etat').textContent = "Connecte-toi d'abord"; return false; }
+  try { await rx.writeValue(new TextEncoder().encode(message)); }
+  catch (e) { $('etat').textContent = 'Envoi raté'; return false; }
+  $('etat').textContent = etat;
+  if (message === '2018#' && !debut) debut = Date.now();
+  return true;
+}
+async function verrouiller() {
+  if (!confirm('Tu es bien à l\'arrêt ?')) return;
+  if (await envoyer('STOP#', 'Verrouillée') && debut) {
+    total += (Date.now() - debut) / 60000;
+    localStorage.setItem('minutes', total);
+    debut = null;
+    afficherTemps();
+  }
+}
+</script>
+</body>
+</html>
